@@ -1,0 +1,101 @@
+const express = require("express");
+const cors = require("cors");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const path = require("path");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static("public"));
+
+const PORT = 3000;
+const SECRET_KEY = "salud_publica_ni_super_segura";
+
+// ==== BASES TEMPORALES ====
+
+let reglasMedicas = [];
+
+const usuarios = [
+  {
+    id:1,
+    email:"medico@saludni.com",
+    password: bcrypt.hashSync("123456", 8),
+    rol:"medico"
+  }
+];
+
+// ==== LOGIN ====
+app.post("/api/login",(req,res)=>{
+  const { email, password } = req.body;
+
+  const usuario = usuarios.find(u => u.email === email);
+  if(!usuario) return res.status(404).json({mensaje:"Usuario no encontrado"});
+
+  const valida = bcrypt.compareSync(password, usuario.password);
+  if(!valida) return res.status(401).json({mensaje:"Contraseña incorrecta"});
+
+  const token = jwt.sign({id:usuario.id, rol:usuario.rol}, SECRET_KEY,{expiresIn:"2h"});
+  res.json({token});
+});
+
+// ==== MIDDLEWARE ====
+function verificarToken(req,res,next){
+  const token = req.headers["authorization"];
+  if(!token) return res.status(403).json({mensaje:"Token requerido"});
+
+  jwt.verify(token, SECRET_KEY,(err,decoded)=>{
+    if(err) return res.status(401).json({mensaje:"Token inválido"});
+    req.usuario = decoded;
+    next();
+  });
+}
+
+// ==== IA MÉDICA POR REGLAS ====
+app.post("/api/consulta",(req,res)=>{
+  const { sintomas } = req.body;
+  const texto = sintomas.toLowerCase();
+
+  let respuesta = {
+    nivel:"leve",
+    posible_condicion:"No determinada",
+    recomendacion:"Se recomienda evaluación médica."
+  };
+
+  if(texto.includes("dificultad para respirar") ||
+     texto.includes("dolor en el pecho") ||
+     texto.includes("convulsiones")){
+
+      respuesta.nivel="urgente";
+      respuesta.posible_condicion="Emergencia médica";
+      respuesta.recomendacion="Acuda inmediatamente a un hospital.";
+      return res.json(respuesta);
+  }
+
+  if(texto.includes("fiebre") && texto.includes("tos")){
+      respuesta.nivel="moderado";
+      respuesta.posible_condicion="Infección respiratoria leve";
+      respuesta.recomendacion="Acuda a un centro de salud.";
+  }
+
+  if(texto.includes("dolor estomacal")){
+      respuesta.nivel="moderado";
+      respuesta.posible_condicion="Trastorno gastrointestinal";
+      respuesta.recomendacion="Evite automedicarse y consulte.";
+  }
+
+  res.json(respuesta);
+});
+
+// ==== AGREGAR REGLAS (ADMIN) ====
+app.post("/api/admin/regla",verificarToken,(req,res)=>{
+  if(req.usuario.rol !== "medico")
+    return res.status(403).json({mensaje:"No autorizado"});
+
+  reglasMedicas.push(req.body);
+  res.json({mensaje:"Regla agregada"});
+});
+
+app.listen(PORT,()=>{
+  console.log("Servidor corriendo en http://localhost:3000");
+});
