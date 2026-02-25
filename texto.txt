@@ -1,101 +1,57 @@
-const express = require("express");
-const cors = require("cors");
-const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const path = require("path");
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Salud Pública Nicaragua</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<style>
+body { font-family: Arial; margin:0; }
+#map { height:50vh; }
+.container { padding:20px; }
+textarea,button { width:100%; padding:10px; margin:5px 0; }
+button { background:#0a3d62; color:white; border:none; }
+.warning { color:red; font-size:14px; }
+</style>
+</head>
+<body>
 
-const app = express();
-app.use(cors());
-app.use(express.json());
-app.use(express.static("public"));
+<h1 style="text-align:center;">🇳🇮 Salud Pública Nicaragua</h1>
 
-const PORT = 3000;
-const SECRET_KEY = "salud_publica_ni_super_segura";
+<div id="map"></div>
 
-// ==== BASES TEMPORALES ====
+<div class="container">
+<h2>Consulta por síntomas</h2>
+<textarea id="sintomas"></textarea>
+<button onclick="consultar()">Analizar</button>
+<p id="resultado"></p>
+<p class="warning">⚠ Esta herramienta no reemplaza consulta médica profesional.</p>
+</div>
 
-let reglasMedicas = [];
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+var map = L.map('map').setView([12.8654, -85.2072],7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
 
-const usuarios = [
-  {
-    id:1,
-    email:"medico@saludni.com",
-    password: bcrypt.hashSync("123456", 8),
-    rol:"medico"
-  }
-];
+L.marker([12.1156,-86.2362]).addTo(map).bindPopup("Hospital Alemán");
+L.marker([12.6294,-87.1311]).addTo(map).bindPopup("Hospital España");
 
-// ==== LOGIN ====
-app.post("/api/login",(req,res)=>{
-  const { email, password } = req.body;
+async function consultar(){
+  const sintomas = document.getElementById("sintomas").value;
 
-  const usuario = usuarios.find(u => u.email === email);
-  if(!usuario) return res.status(404).json({mensaje:"Usuario no encontrado"});
-
-  const valida = bcrypt.compareSync(password, usuario.password);
-  if(!valida) return res.status(401).json({mensaje:"Contraseña incorrecta"});
-
-  const token = jwt.sign({id:usuario.id, rol:usuario.rol}, SECRET_KEY,{expiresIn:"2h"});
-  res.json({token});
-});
-
-// ==== MIDDLEWARE ====
-function verificarToken(req,res,next){
-  const token = req.headers["authorization"];
-  if(!token) return res.status(403).json({mensaje:"Token requerido"});
-
-  jwt.verify(token, SECRET_KEY,(err,decoded)=>{
-    if(err) return res.status(401).json({mensaje:"Token inválido"});
-    req.usuario = decoded;
-    next();
+  const res = await fetch("/api/consulta",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({sintomas})
   });
+
+  const data = await res.json();
+
+  document.getElementById("resultado").innerHTML =
+  "Nivel: "+data.nivel+"<br>"+
+  "Posible condición: "+data.posible_condicion+"<br>"+
+  "Recomendación: "+data.recomendacion;
 }
+</script>
 
-// ==== IA MÉDICA POR REGLAS ====
-app.post("/api/consulta",(req,res)=>{
-  const { sintomas } = req.body;
-  const texto = sintomas.toLowerCase();
-
-  let respuesta = {
-    nivel:"leve",
-    posible_condicion:"No determinada",
-    recomendacion:"Se recomienda evaluación médica."
-  };
-
-  if(texto.includes("dificultad para respirar") ||
-     texto.includes("dolor en el pecho") ||
-     texto.includes("convulsiones")){
-
-      respuesta.nivel="urgente";
-      respuesta.posible_condicion="Emergencia médica";
-      respuesta.recomendacion="Acuda inmediatamente a un hospital.";
-      return res.json(respuesta);
-  }
-
-  if(texto.includes("fiebre") && texto.includes("tos")){
-      respuesta.nivel="moderado";
-      respuesta.posible_condicion="Infección respiratoria leve";
-      respuesta.recomendacion="Acuda a un centro de salud.";
-  }
-
-  if(texto.includes("dolor estomacal")){
-      respuesta.nivel="moderado";
-      respuesta.posible_condicion="Trastorno gastrointestinal";
-      respuesta.recomendacion="Evite automedicarse y consulte.";
-  }
-
-  res.json(respuesta);
-});
-
-// ==== AGREGAR REGLAS (ADMIN) ====
-app.post("/api/admin/regla",verificarToken,(req,res)=>{
-  if(req.usuario.rol !== "medico")
-    return res.status(403).json({mensaje:"No autorizado"});
-
-  reglasMedicas.push(req.body);
-  res.json({mensaje:"Regla agregada"});
-});
-
-app.listen(PORT,()=>{
-  console.log("Servidor corriendo en http://localhost:3000");
-});
+</body>
+</html>
